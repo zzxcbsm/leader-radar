@@ -130,7 +130,7 @@ with tab1:
     st.caption("상위 10종목 포착 횟수")
     st.bar_chart(rank.head(10).set_index("종목명")["횟수"], horizontal=True, height=300)
 
-    st.caption("🔥 = 3회 이상 반복 포착 · 👆 종목을 누르면 포착 날짜가 아래에 나와요")
+    st.caption("🔥 = 3회 이상 반복 포착 · 표 아래에서 종목을 고르면 포착 날짜가 나와요")
     event = st.dataframe(
         rank[["종목", "횟수", "평균등락", "최근", "차트"]],
         hide_index=True, use_container_width=True, height=440,
@@ -142,11 +142,17 @@ with tab1:
             "차트": st.column_config.LinkColumn(display_text="↗", width="small"),
         },
     )
+    # 표에서 행을 골랐으면 그 종목, 아니면 1위 종목을 기본으로
     rows = event.selection.rows
-    if rows:
-        sel = rank.iloc[rows[0]]
-        st.divider()
-        show_history(sel["종목코드"], sel["종목명"])
+    picked = st.selectbox(
+        "🔎 포착 날짜 볼 종목",
+        options=range(len(rank)),
+        index=rows[0] if rows else 0,
+        format_func=lambda i: f"{rank.at[i, '종목명']} ({rank.at[i, '횟수']}회)",
+        key=f"pick_{rows[0] if rows else 'none'}",
+    )
+    sel = rank.iloc[picked]
+    show_history(sel["종목코드"], sel["종목명"])
 
 with tab2:
     st.caption(f"{latest_date} 조건을 만족한 종목")
