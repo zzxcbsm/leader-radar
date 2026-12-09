@@ -84,20 +84,45 @@ counts = df["종목명"].value_counts()
 c1, c2 = st.columns(2)
 c1.metric("누적 포착", f"{len(df):,}건", f"고유 {df['종목명'].nunique()}종목", delta_color="off")
 c2.metric("최근 포착일", latest_date[5:].replace("-", "/"), f"{latest_count}종목", delta_color="off")
+rank = (
+    df.groupby(["종목코드", "종목명"], as_index=False)
+    .agg(횟수=("날짜", "count"), 최근=("날짜", "max"),
+         평균등락=("등락률(%)", "mean"), 누적대금=("거래대금(억)", "sum"))
+    .sort_values(["횟수", "누적대금"], ascending=[False, False])
+    .reset_index(drop=True)
+)
+
+
+def show_history(code: str, name: str) -> None:
+    """한 종목이 언제언제 포착됐는지 보여주기"""
+    h = df[df["종목코드"] == code].sort_values("날짜", ascending=False).copy()
+    st.markdown(f"**{name}** · {period} 동안 **{len(h)}회** 포착")
+    h["날짜"] = h["날짜"].str.replace("-", "/")
+    st.dataframe(
+        h[["날짜", "등락률(%)", "거래대금(억)", "종가"]],
+        hide_index=True, use_container_width=True,
+        column_config={
+            "등락률(%)": st.column_config.NumberColumn("등락", format="+%.1f%%"),
+            "거래대금(억)": st.column_config.NumberColumn("대금", format="%.0f억"),
+            "종가": st.column_config.NumberColumn(format="%d원"),
+        },
+    )
+    st.link_button("네이버 증권에서 차트 보기 ↗", naver_link(pd.Series([code])).iloc[0],
+                   use_container_width=True)
+
+
+top = rank.iloc[0]
 c3, c4 = st.columns(2)
-c3.metric("최다 포착", counts.index[0], f"{counts.iloc[0]}회", delta_color="off")
+with c3:
+    st.metric("최다 포착", top["종목명"], f"{top['횟수']}회", delta_color="off")
+    with st.popover("📅 포착일 보기", use_container_width=True):
+        show_history(top["종목코드"], top["종목명"])
 c4.metric("데이터 최종일", df_all["날짜"].max()[5:].replace("-", "/"))
 
 # ================= 탭 =================
 tab1, tab2, tab3 = st.tabs(["🏆 랭킹", "✨ 최근 포착", "📋 기록"])
 
 with tab1:
-    rank = (
-        df.groupby(["종목코드", "종목명"], as_index=False)
-        .agg(횟수=("날짜", "count"), 최근=("날짜", "max"),
-             평균등락=("등락률(%)", "mean"), 누적대금=("거래대금(억)", "sum"))
-        .sort_values(["횟수", "누적대금"], ascending=[False, False])
-    )
     rank["종목"] = rank.apply(lambda r: f"🔥 {r['종목명']}" if r["횟수"] >= 3 else r["종목명"], axis=1)
     rank["최근"] = rank["최근"].str[5:].str.replace("-", "/")
     rank["차트"] = naver_link(rank["종목코드"])
@@ -105,10 +130,11 @@ with tab1:
     st.caption("상위 10종목 포착 횟수")
     st.bar_chart(rank.head(10).set_index("종목명")["횟수"], horizontal=True, height=300)
 
-    st.caption("🔥 = 3회 이상 반복 포착")
-    st.dataframe(
+    st.caption("🔥 = 3회 이상 반복 포착 · 👆 종목을 누르면 포착 날짜가 아래에 나와요")
+    event = st.dataframe(
         rank[["종목", "횟수", "평균등락", "최근", "차트"]],
         hide_index=True, use_container_width=True, height=440,
+        on_select="rerun", selection_mode="single-row", key="rank_table",
         column_config={
             "횟수": st.column_config.NumberColumn(format="%d회", width="small"),
             "평균등락": st.column_config.NumberColumn("평균", format="+%.1f%%", width="small"),
@@ -116,6 +142,11 @@ with tab1:
             "차트": st.column_config.LinkColumn(display_text="↗", width="small"),
         },
     )
+    rows = event.selection.rows
+    if rows:
+        sel = rank.iloc[rows[0]]
+        st.divider()
+        show_history(sel["종목코드"], sel["종목명"])
 
 with tab2:
     st.caption(f"{latest_date} 조건을 만족한 종목")
